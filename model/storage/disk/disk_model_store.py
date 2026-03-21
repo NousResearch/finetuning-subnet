@@ -56,6 +56,7 @@ class DiskModelStore(LocalModelStore):
             revision=model_id.commit,
             local_files_only=True,
             use_safetensors=True,
+            device_map="auto",
             **model_parameters.kwargs
         )
 
