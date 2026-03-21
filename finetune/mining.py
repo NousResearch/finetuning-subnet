@@ -99,6 +99,7 @@ class Actions:
             pretrained_model_name_or_path=model_dir,
             local_files_only=True,
             use_safetensors=True,
+            device_map="auto",
             **model_parameters.kwargs
         )
         tokenizer = AutoTokenizer.from_pretrained(

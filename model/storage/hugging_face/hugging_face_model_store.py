@@ -78,6 +78,7 @@ class HuggingFaceModelStore(RemoteModelStore):
             revision=model_id.commit,
             cache_dir=local_path,
             use_safetensors=True,
+            device_map="auto",
             **model_parameters.kwargs
         )
 
