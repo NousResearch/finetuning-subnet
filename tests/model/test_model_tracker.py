@@ -1,5 +1,8 @@
 import os
+import pickle
 import unittest
+from pathlib import Path
+
 from model.data import ModelId, ModelMetadata
 
 from model.model_tracker import ModelTracker
@@ -19,7 +22,8 @@ class TestModelTracker(unittest.TestCase):
         )
         model_metadata = ModelMetadata(id=model_id, block=1)
 
-        state_path = ".test_tracker_state.pickle"
+        state_path = ".test_tracker_state.json"
+
         self.model_tracker.on_miner_model_updated(hotkey, model_metadata)
         self.model_tracker.save_state(state_path)
 
@@ -169,5 +173,20 @@ class TestModelTracker(unittest.TestCase):
         self.assertEqual(len(self.model_tracker.miner_hotkey_to_model_metadata_dict), 0)
 
 
+
+    def test_load_state_rejects_pickle_payload(self):
+        state_path = Path(".test_tracker_state.json")
+        state_path.write_bytes(pickle.dumps({"attacker": {"arbitrary": "object"}}))
+
+        try:
+            with self.assertRaises(ValueError):
+                self.model_tracker.load_state(state_path)
+        finally:
+            state_path.unlink()
+
+        self.assertEqual({}, self.model_tracker.miner_hotkey_to_model_metadata_dict)
+
+
 if __name__ == "__main__":
+
     unittest.main()
