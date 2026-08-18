@@ -1,8 +1,10 @@
 import copy
 import datetime
+import json
 import threading
-from typing import Dict, List, Optional, Set
-import pickle
+from pathlib import Path
+from typing import Dict, Optional, Set
+
 import bittensor as bt
 from model.data import ModelMetadata
 
@@ -26,19 +28,56 @@ class ModelTracker:
         self.lock = threading.RLock()
 
     def save_state(self, filepath):
-        """Save the current state to the provided filepath."""
+        """Save the current model metadata state as validated JSON.
 
-        # Open a writable binary file for pickle.
+        The state file is written through a temporary file and atomically replaced so
+        readers never observe a partially written document.
+        """
+
+        path = Path(filepath)
+        temporary_path = path.with_name(f".{path.name}.tmp")
         with self.lock:
-            with open(filepath, "wb") as f:
-                pickle.dump(self.miner_hotkey_to_model_metadata_dict, f)
+            state = {
+                hotkey: metadata.dict()
+                for hotkey, metadata in self.miner_hotkey_to_model_metadata_dict.items()
+            }
+            with temporary_path.open("w", encoding="utf-8") as state_file:
+                json.dump(state, state_file, indent=2, sort_keys=True)
+                state_file.write("\n")
+            temporary_path.replace(path)
 
     def load_state(self, filepath):
-        """Load the state from the provided filepath."""
+        """Load and validate model metadata state from a JSON file.
 
-        # Open a readable binary file for pickle.
-        with open(filepath, "rb") as f:
-            self.miner_hotkey_to_model_metadata_dict = pickle.load(f)
+        JSON is used instead of pickle because the state file may be replaced by an
+        attacker with filesystem access, while pickle deserialization can execute
+        arbitrary code. The in-memory state is changed only after the complete file
+        has been parsed and validated.
+        """
+
+        path = Path(filepath)
+        try:
+            with path.open("r", encoding="utf-8") as state_file:
+                raw_state = json.load(state_file)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError(f"Unable to load tracker state from {path}: {exc}") from exc
+
+        if not isinstance(raw_state, dict):
+            raise ValueError(f"Tracker state in {path} must be a JSON object")
+
+        parsed_state: Dict[str, ModelMetadata] = {}
+        for hotkey, raw_metadata in raw_state.items():
+            if not isinstance(hotkey, str):
+                raise ValueError(f"Tracker state in {path} contains a non-string miner hotkey")
+            try:
+                parsed_state[hotkey] = ModelMetadata.parse_obj(raw_metadata)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"Tracker state in {path} contains invalid metadata for miner {hotkey!r}: {exc}"
+                ) from exc
+
+        with self.lock:
+            self.miner_hotkey_to_model_metadata_dict = parsed_state
 
     def get_miner_hotkey_to_model_metadata_dict(self) -> Dict[str, ModelMetadata]:
         """Returns the mapping from miner hotkey to model metadata."""
